@@ -289,6 +289,53 @@
       width: 85%;
       max-width: 450px;
     }
+
+    /* 暫停按鈕與暫停選單 */
+    #pause-btn {
+      pointer-events: auto;
+      width: auto;
+      padding: 6px 14px;
+      font-size: 0.9rem;
+      background: rgba(22, 25, 43, 0.85);
+      border: 1px solid #3d446b;
+      border-radius: 6px;
+      color: #00f0ff;
+      font-weight: bold;
+    }
+
+    #pause-btn:hover {
+      background: rgba(0, 240, 255, 0.15);
+      border-color: #00f0ff;
+    }
+
+    #pause-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(13, 15, 24, 0.82);
+      backdrop-filter: blur(6px);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 30;
+    }
+
+    .pause-card {
+      background: #16192b;
+      border: 1px solid #00f0ff;
+      border-radius: 12px;
+      padding: 28px 32px;
+      width: 80%;
+      max-width: 340px;
+      text-align: center;
+      box-shadow: 0 0 25px rgba(0, 240, 255, 0.25);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
   </style>
 </head>
 <body>
@@ -373,6 +420,7 @@
           <span class="hud-label">Time Left</span>
           <span id="time-val" class="hud-value">60s</span>
         </div>
+        <button id="pause-btn" title="暫停遊戲 (Esc)">⏸ 暫停</button>
       </div>
 
       <div id="combo-display">
@@ -383,6 +431,16 @@
       <div id="diff-badge">NORMAL</div>
 
       <canvas id="game-canvas"></canvas>
+
+      <!-- 暫停選單 -->
+      <div id="pause-overlay" class="hidden">
+        <div class="pause-card">
+          <h2 style="color: #00f0ff; margin-bottom: 8px; letter-spacing: 2px;">遊戲暫停</h2>
+          <button id="resume-btn" style="background: linear-gradient(45deg, #10b981, #06b6d4); border: none; font-weight: bold;">▶ 繼續遊戲</button>
+          <button id="pause-restart-btn" style="background: #3b2d54; border-color: #a855f7;">↻ 重新開始</button>
+          <button id="pause-quit-btn" style="background: #2a2e45;">✕ 退出回主選單</button>
+        </div>
+      </div>
     </div>
 
     <!-- 結算畫面 -->
@@ -550,6 +608,7 @@
     let canvas, ctx;
     let gameLoopReq, spawnTimer, clockTimer;
     let isPlaying = false;
+    let isPaused = false;
     let score = 0, hits = 0, misses = 0, combo = 0, maxCombo = 0, timeLeft = 60;
     let activeMonsters = [], lasers = [], particles = [];
     let rowMissTracker = { row1_num: 0, row2_top: 0, row3_home: 0, row4_bottom: 0 };
@@ -581,6 +640,7 @@
     const hudMissItem = document.getElementById('hud-miss-item');
     const missVal = document.getElementById('miss-val');
     const nextStoryBtn = document.getElementById('next-story-btn');
+    const pauseOverlay = document.getElementById('pause-overlay');
 
     window.addEventListener('load', () => {
       canvas = document.getElementById('game-canvas');
@@ -604,6 +664,14 @@
         }
       });
       document.getElementById('menu-btn').addEventListener('click', showMenu);
+      document.getElementById('pause-btn').addEventListener('click', togglePause);
+      document.getElementById('resume-btn').addEventListener('click', resumeGame);
+      document.getElementById('pause-restart-btn').addEventListener('click', () => {
+        isPaused = false;
+        pauseOverlay.classList.add('hidden');
+        startGame();
+      });
+      document.getElementById('pause-quit-btn').addEventListener('click', showMenu);
       window.addEventListener('keydown', handleKeyPress);
     });
 
@@ -638,6 +706,8 @@
 
     function showMenu() {
       isPlaying = false;
+      isPaused = false;
+      pauseOverlay.classList.add('hidden');
       cancelAnimationFrame(gameLoopReq);
       clearInterval(spawnTimer);
       clearInterval(clockTimer);
@@ -645,6 +715,38 @@
       resultScreen.classList.add('hidden');
       gameScreen.classList.add('hidden');
       startScreen.classList.remove('hidden');
+    }
+
+    function togglePause() {
+      if (!isPlaying) return;
+      if (isPaused) {
+        resumeGame();
+      } else {
+        pauseGame();
+      }
+    }
+
+    function pauseGame() {
+      isPaused = true;
+      clearInterval(spawnTimer);
+      clearInterval(clockTimer);
+      cancelAnimationFrame(gameLoopReq);
+      pauseOverlay.classList.remove('hidden');
+    }
+
+    function resumeGame() {
+      if (!isPlaying || !isPaused) return;
+      isPaused = false;
+      pauseOverlay.classList.add('hidden');
+
+      clockTimer = setInterval(() => {
+        timeLeft--;
+        timeVal.textContent = `${timeLeft}s`;
+        if (timeLeft <= 0) endGame();
+      }, 1000);
+
+      spawnTimer = setInterval(spawnMonster, DIFFICULTY_SETTINGS[currentDiff].spawnInterval);
+      gameLoopReq = requestAnimationFrame(gameLoop);
     }
 
     function startGame() {
@@ -672,9 +774,11 @@
 
       startScreen.classList.add('hidden');
       resultScreen.classList.add('hidden');
+      pauseOverlay.classList.add('hidden');
       gameScreen.classList.remove('hidden');
 
       isPlaying = true;
+      isPaused = false;
       clearInterval(clockTimer);
       clockTimer = setInterval(() => {
         timeLeft--;
@@ -767,6 +871,11 @@
     // --- 鍵盤輸入事件 (提前擊中不中斷 Combo) ---
     function handleKeyPress(e) {
       if (!isPlaying) return;
+      if (e.key === 'Escape') {
+        togglePause();
+        return;
+      }
+      if (isPaused) return;
       if (e.key.length !== 1) return; // 忽略 Shift/Ctrl 等控制鍵
 
       const pressedKey = e.key.toUpperCase();
@@ -838,7 +947,7 @@
     }
 
     function gameLoop() {
-      if (!isPlaying) return;
+      if (!isPlaying || isPaused) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       // 繪製下方基地地形
@@ -916,6 +1025,8 @@
 
     function endGame() {
       isPlaying = false;
+      isPaused = false;
+      pauseOverlay.classList.add('hidden');
       clearInterval(spawnTimer);
       clearInterval(clockTimer);
       cancelAnimationFrame(gameLoopReq);
